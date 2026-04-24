@@ -1,87 +1,100 @@
 [![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/kOqwghv0)
-# ML Project — [Название проекта]
+# ML Project — Freelance Orders Response Classification
 
-**Студент:** [ФИО / Student ID]
+**Студент:** Nikolaj Zasuhin
 
-**Группа:** [Группа]
+## Цель
 
+Цель CP1: построить честный baseline для бинарной классификации заказов и предсказать, стоит ли откликаться на заказ.
 
-## Оглавление
+- Target: `responded`
+- Главная метрика: `f1`
+- Дополнительные метрики: `accuracy`, `precision`, `recall`, `roc_auc`
 
-1. [Описание задачи](#описание-задачи)
-2. [Структура репозитория](#структура-репозитория)
-3. [Запуски](#быстрый-старт)
-4. [Данные](#данные)
-5. [Результаты](#результаты)
-7. [Отчёт](#отчёт)
+## Данные
 
+Используется датасет заказов с полями:
 
-## Описание задачи
+- текст: `title`, `description`
+- категории: `category`, `platform`, `source` при наличии
+- target: `responded`
 
-<!-- Кратко опишите задачу: что предсказываем, какой датасет, метрика качества -->
+После очистки пайплайн использует только признаки, доступные до принятия решения об отклике.
 
-**Задача:** [Классификация / Регрессия / Кластеризация / ...]
+## Data Leakage
 
-**Датасет:** [Название и источник датасета]
+Колонки `client_replied`, `moved_to_crm`, `closed_lost`, `outreach_count` явно исключены из признаков. Они возникают после решения откликаться и поэтому содержат утечку относительно `responded`. Если использовать такие признаки, качество на CP1 будет искусственно завышено и не будет отражать реальную задачу.
 
-**Целевая метрика:** [Accuracy / F1 / RMSE / ...]
+## Preprocessing
 
+- удаляются строки без `title` или `description`
+- пропуски в тексте заменяются пустой строкой
+- `title + description` объединяются в колонку `text`
+- категориальные признаки кодируются через `OneHotEncoder(handle_unknown="ignore")`
+- текст кодируется через `TfidfVectorizer(max_features=5000, ngram_range=(1, 2), min_df=2)`
+- данные делятся на `train/validation/test` со `stratify=y`
+- `RANDOM_STATE=42`
 
-## Структура репозитория
-Опишите структуру проекта, сохранив при этом верхнеуровневые папки. Можно добавить новые при необходимости.
-```
-.
-├── data
-│   ├── processed               # Очищенные и обработанные данные
-│   └── raw                     # Исходные файлы
-├── models                      # Сохранённые модели 
-├── notebooks
-│   ├── 01_eda.ipynb            # EDA
-│   ├── 02_baseline.ipynb       # Baseline-модель
-│   └── 03_experiments.ipynb    # Эксперименты и ablation study
-├── presentation                # Презентация для защиты
-├── report
-│   ├── images                  # Изображения для отчёта
-│   └── report.md               # Финальный отчёт
-├── src
-│   ├── preprocessing.py        # Предобработка данных
-│   └── modeling.py             # Обучение и оценка моделей
-├── tests
-│   └── test.py                 # Тесты пайплайна
-├── requirements.txt
-└── README.md
-```
+## Модели
+
+- `DummyClassifier` как честный baseline
+- `LogisticRegression(class_weight="balanced")`
+- `RandomForestClassifier(class_weight="balanced")`
+- `GradientBoostingClassifier`
+
+Для моделей с `predict_proba` выполняется threshold tuning по validation split: перебираются пороги от `0.1` до `0.9`, затем на test считается качество для лучшего порога.
+
+## Результаты CP1
+
+Актуальная таблица экспериментов сохраняется в `data/processed/cp1_model_metrics.csv`. Лучшая модель определяется по `f1`.
+
+На текущем датасете классы сильно несбалансированы: положительный класс редкий. Поэтому `accuracy` сама по себе недостаточна: модель может иметь высокую accuracy и при этом почти не находить положительные кейсы. CP1 фиксирует baseline и демонстрирует проблему дисбаланса. На CP2 качество нужно улучшать через дополнительные признаки, переразметку, более аккуратный подбор моделей и дальнейшую настройку threshold.
+
+## Артефакты
+
+После запуска `python -m src.train` создаются:
+
+- `models/best_response_model.joblib`
+- `models/tfidf_vectorizer.joblib`
+- `data/processed/cp1_model_metrics.csv`
+- `data/processed/cp1_best_model.txt`
+- `data/processed/cp1_confusion_matrix.csv`
 
 ## Запуск
 
-Этот блок замените способом запуска вашего сервиса.
 ```bash
-# 1. Клонировать репозиторий
-git clone <url>
-cd <repo-name>
+git clone <repo-url>
+cd hseml-group-project-nikolaj-svg
 
-# 2. Создать виртуальное окружение
-python -m venv .venv
-source .venv/bin/activate   # Linux/macOS
-# .venv\Scripts\activate    # Windows
-
-# 3. Установить зависимости
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+
+cp ../orders_dataset.csv data/raw/orders_dataset.csv
+
+python -m src.train
+pytest
 ```
 
-## Данные
-- `data/raw/` — исходные файлы
-- `data/processed/` — предобработанные данные
+## Структура
 
-
-## Результаты
-Здесь коротко выпишите результаты.
-| Модель | [Метрика 1] | [Метрика 2] | Примечание |
-|--------|-------------|-------------|------------|
-| Baseline | — | — | |
-| Лучшая модель | — | — | |
-
-
-## Отчёт
-
-Финальный отчёт: [`report/report.md`](report/report.md)
+```text
+.
+├── data
+│   ├── processed
+│   └── raw
+├── models
+├── notebooks
+│   └── cp1_experiments.ipynb
+├── presentation
+├── report
+├── src
+│   ├── preprocessing.py
+│   ├── modeling.py
+│   └── train.py
+├── tests
+│   ├── conftest.py
+│   └── test_pipeline.py
+├── requirements.txt
+└── README.md
+```
